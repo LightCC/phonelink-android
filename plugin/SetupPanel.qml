@@ -25,12 +25,25 @@ Ui.Panel {
     readonly property bool jobActive: ["idle", "done", "failed", "cancelled", "interrupted"].indexOf(job.phase) === -1
     readonly property string helperPath: decodeURIComponent(String(Qt.resolvedUrl("setup.py")).slice(7))
     readonly property bool busy: request.running
+    // Installed, running and at the bundled version: nothing to do, reinstall is only a repair.
+    readonly property bool upToDate: root.plan.action === "repair" && !root.jobActive && ["idle", "done"].indexOf(root.job.phase || "idle") !== -1
+    readonly property string primaryText: {
+        const target = root.plan.targetVersion || ""
+        if (root.plan.action === "enable") return strings.t("enableService")
+        if (root.plan.action === "repair") return strings.t("reinstallService")
+        if (root.plan.action === "update") return strings.t("updateService").replace("%1", target)
+        return strings.t("confirmInstall")
+    }
     Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
     signal completed()
 
     function open() { controller.show(); invoke("inspect") }
     function invoke(action) {
-        if (request.running) { if (action === "cancel" || (action === "inspect" && root.pending !== "cancel")) root.pending = action; return }
+        // Queue user actions behind the 1-second status poll instead of disabling buttons while it runs.
+        if (request.running) {
+            if (action === "cancel" || action === "begin" || (action === "inspect" && root.pending !== "cancel" && root.pending !== "begin")) root.pending = action
+            return
+        }
         root.output = ""
         if (action !== "status") root.errorCode = ""
         request.action = action
@@ -106,8 +119,11 @@ Ui.Panel {
                     PlainText { text: strings.t("installExplanation") }
                     PlainText {
                         text: strings.t("detected") + ": " + (root.plan.mode ? strings.t("mode_" + root.plan.mode) : "…") +
-                            "\n" + strings.t("version") + ": " + (root.plan.version || "—") + " → " + (root.plan.targetVersion || "…")
+                            "\n" + strings.t("version") + ": " + (root.plan.version && root.plan.version === root.plan.targetVersion
+                                ? root.plan.version + " (" + strings.t("current") + ")"
+                                : (root.plan.version || "—") + " → " + (root.plan.targetVersion || "…"))
                     }
+                    PlainText { visible: root.upToDate; font.bold: true; text: strings.t("upToDate") }
                     PlainText {
                         visible: !!root.plan.blocked
                         color: Commons.Color.urgent
@@ -134,6 +150,7 @@ Ui.Panel {
                     }
                     PlainText { visible: root.locationsVisible; text: root.plan.locations ? root.plan.locations.join("\n") : ""; font.family: "monospace" }
                     PlainText {
+                        visible: !root.upToDate
                         text: strings.t("phase_" + (root.job.phase || "idle"))
                         font.bold: true
                         color: root.job.phase === "failed" || root.job.phase === "interrupted" ? Commons.Color.urgent : Commons.Color.foreground
@@ -142,14 +159,14 @@ Ui.Panel {
                         Layout.fillWidth: true
                         spacing: Commons.Style.space(6)
                         Ui.Button {
-                            text: root.plan.action === "enable" ? strings.t("enableService") : strings.t("confirmInstall")
-                            enabled: root.plan.canInstall === true && !root.jobActive && !root.busy
+                            text: root.primaryText
+                            enabled: root.plan.canInstall === true && !root.jobActive && root.pending !== "begin"
                             opacity: enabled ? 1 : 0.45
-                            selected: true
+                            selected: root.plan.action !== "repair"
                             focusable: true
                             onClicked: root.invoke("begin")
                         }
-                        Ui.Button { text: strings.t("refreshSetup"); enabled: !root.jobActive && !root.busy; focusable: true; onClicked: root.invoke("inspect") }
+                        Ui.Button { text: strings.t("refreshSetup"); enabled: !root.jobActive; focusable: true; onClicked: root.invoke("inspect") }
                         Ui.Button { text: strings.t("cancelInstall"); visible: root.jobActive; focusable: true; onClicked: root.invoke("cancel") }
                     }
                     Ui.Button { text: strings.t("copyForAgent"); focusable: true; onClicked: root.copyInstructions() }

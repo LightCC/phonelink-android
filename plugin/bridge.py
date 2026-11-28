@@ -2,6 +2,7 @@
 """Bounded IPC adapter. This helper never installs packages or runs ADB itself."""
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -58,8 +59,27 @@ def sanitize_state(state):
     # No device identifiers, history or untrusted strings enter tooltips or the shell.
     return {key: state[key] for key in required}
 
-def status():
-    path = backend_path()
+VERSION = re.compile(r"^\d+(\.\d+){0,3}$")
+
+def version_tuple(text):
+    return tuple(int(part) for part in text.split(".")) if VERSION.match(text or "") else None
+
+def target_version():
+    try:
+        value = json.loads((Path(__file__).resolve().parent.parent/"manifest.json").read_text()).get("version", "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return value if VERSION.match(str(value)) else ""
+
+def versions(path):
+    # Only well-formed version numbers reach the shell; anything else reads as unknown.
+    installed = run([path, "--version"])[1].strip() if path else ""
+    installed = installed if VERSION.match(installed) else ""
+    target = target_version()
+    have, want = version_tuple(installed), version_tuple(target)
+    return {"version": installed, "target": target, "outdated": bool(have and want and have < want)}
+
+def backend_state(path):
     if not path:
         return {"available": False, "code": "missing"}
     code, output = run([path, "status", "--json"])
@@ -75,6 +95,10 @@ def status():
     if not renew_lease():
         return {"available": False, "code": "runtime"}
     return {"available": True, "code": "ready", "state": sanitized}
+
+def status():
+    path = backend_path()
+    return {**backend_state(path), **versions(path)}
 
 def open_panel(title="Phonelink", notice="Install the Phonelink backend using bin/install-user, then enable phonelink.service."):
     state = status()

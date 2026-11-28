@@ -21,7 +21,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual((code,output),(1,""))
     def test_no_backend_is_actionable(self):
         with patch.object(bridge, "backend_path", return_value=None):
-            self.assertEqual(bridge.status(), {"available": False, "code": "missing"})
+            self.assertEqual(bridge.status(), {"available": False, "code": "missing", "version": "", "target": bridge.target_version(), "outdated": False})
     def test_stopped_backend_does_not_spawn_unsupervised_app(self):
         with patch.object(bridge,"backend_path",return_value="/example/phonelink"), patch.object(bridge,"run",return_value=(1,"")) as run, patch.object(bridge.shutil,"which",return_value=None):
             self.assertEqual(bridge.open_panel()["code"],"serviceError")
@@ -52,5 +52,14 @@ class BridgeTests(unittest.TestCase):
             self.assertTrue(bridge.open_panel()["available"])
             self.assertEqual(run.call_args_list[0].args[0],["systemctl","--user","start","phonelink.service"])
             self.assertEqual(run.call_args_list[1].args[0],["/example/phonelink","open"])
+
+    def test_versions_flag_outdated_backend_only(self):
+        with patch.object(bridge,"target_version",return_value="0.0.3"):
+            with patch.object(bridge,"run",return_value=(0,"0.0.2\n")):self.assertEqual(bridge.versions("/x"),{"version":"0.0.2","target":"0.0.3","outdated":True})
+            with patch.object(bridge,"run",return_value=(0,"0.0.3\n")):self.assertFalse(bridge.versions("/x")["outdated"])
+            with patch.object(bridge,"run",return_value=(0,"0.0.10\n")):self.assertFalse(bridge.versions("/x")["outdated"])
+            with patch.object(bridge,"run",return_value=(0,"<b>9</b>")):self.assertEqual(bridge.versions("/x")["version"],"")
+    def test_manifest_supplies_target_version(self):
+        self.assertRegex(bridge.target_version(),r"^\d+\.\d+\.\d+$")
 
 if __name__=="__main__":unittest.main()

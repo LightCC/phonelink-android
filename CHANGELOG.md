@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.4 — Right-click menu and up-to-date service state
+
+Right-click opens a titled Phonelink menu with status, installed service version, Open,
+Refresh and a service entry that reads Install, Update, Start or Up to date · Reinstall
+from live status. The setup panel states when the service is current and offers
+Reinstall anyway as a secondary repair action; buttons no longer flicker during polls.
+
 ## 0.0.3 — Guided service installation
 
 Add confirmed per-user installation from bundled source, native setup controls,

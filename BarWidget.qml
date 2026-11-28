@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import Quickshell.Io
 import qs.Commons as Commons
 import qs.Ui as Ui
@@ -11,6 +12,24 @@ Ui.BarWidget {
     property var snapshot: ({available: false, code: "checking"})
     property string output: ""
     property bool pendingOpen: false
+    property bool menuOpen: false
+    readonly property var uiFont: Commons.Style.font
+    // What the service entry in the right-click menu offers, from the latest status poll.
+    readonly property string serviceAction: {
+        if (snapshot.code === "missing") return "install"
+        if (snapshot.code === "upgrade" || snapshot.outdated === true) return "update"
+        if (snapshot.code === "stopped") return "start"
+        if (snapshot.available) return "current"
+        return "setup"
+    }
+    readonly property string versionText: {
+        const installed = snapshot.version || ""
+        const target = snapshot.target || ""
+        if (serviceAction === "install") return strings.t("menuNotInstalled")
+        if (serviceAction === "update" && installed && target) return strings.t("menuUpdateAvailable").replace("%1", installed).replace("%2", target)
+        if (serviceAction === "current" && installed) return strings.t("menuUpToDate").replace("%1", installed)
+        return installed ? strings.t("version") + " " + installed : ""
+    }
     readonly property var setupPanel: setupLoader.item
     readonly property string helperPath: decodeURIComponent(String(Qt.resolvedUrl("plugin/bridge.py")).slice(7))
     readonly property string stateText: {
@@ -40,7 +59,18 @@ Ui.BarWidget {
         request.running = true
     }
     function toggle() { root.setupPanel.toggle() }
-    function close() { if (root.setupPanel) root.setupPanel.close() }
+    function toggleMenu() {
+        if (root.opened) root.setupPanel.close()
+        root.menuOpen = !root.menuOpen
+        if (root.menuOpen) root.refresh()
+    }
+    function menuAction(action) {
+        root.menuOpen = false
+        if (action === "open") root.open()
+        else if (action === "refresh") root.refresh()
+        else if (action === "service") Qt.callLater(function() { if (root.setupPanel) root.setupPanel.open() })
+    }
+    function close() { root.menuOpen = false; if (root.setupPanel) root.setupPanel.close() }
     function closeForPopoutSwitch() { if (root.setupPanel) root.setupPanel.closeForPopoutSwitch() }
     readonly property bool opened: root.setupPanel ? root.setupPanel.opened : false
     readonly property bool popoutSwitchClosing: root.setupPanel ? root.setupPanel.popoutSwitchClosing : false
@@ -83,7 +113,7 @@ Ui.BarWidget {
         tooltipText: strings.t("title") + " — " + root.stateText + "\n" + strings.t("clickHint")
         onPressed: function(code) {
             if (code === Qt.LeftButton) root.open()
-            else if (code === Qt.RightButton) root.toggle()
+            else if (code === Qt.RightButton) root.toggleMenu()
             else if (code === Qt.MiddleButton) root.refresh()
         }
         Image {
@@ -91,6 +121,52 @@ Ui.BarWidget {
             width: Commons.Style.space(18); height: width
             source: Qt.resolvedUrl("pkgbuild/" + root.iconFile)
             sourceSize.width: Math.ceil(width * 2); sourceSize.height: Math.ceil(height * 2)
+        }
+    }
+
+    component MenuItem: Ui.Button {
+        Layout.fillWidth: true
+        leftAlign: true
+    }
+    Ui.PopupCard {
+        id: menu
+        anchorItem: button
+        owner: root
+        bar: root.bar
+        open: root.menuOpen
+        contentWidth: menu.fittedContentWidth(Commons.Style.space(260))
+        contentHeight: menu.fittedContentHeight(menuColumn.implicitHeight)
+        ColumnLayout {
+            id: menuColumn
+            anchors.fill: parent
+            spacing: Commons.Style.space(4)
+            Text {
+                text: strings.t("title")
+                textFormat: Text.PlainText
+                color: Commons.Color.foreground
+                font.family: root.uiFont.family
+                font.pixelSize: root.uiFont.body
+                font.bold: true
+            }
+            Text {
+                text: root.stateText + (root.versionText ? "\n" + root.versionText : "")
+                textFormat: Text.PlainText
+                color: Qt.darker(Commons.Color.foreground, 1.4)
+                font.family: root.uiFont.family
+                font.pixelSize: root.uiFont.caption
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.bottomMargin: Commons.Style.space(4)
+            }
+            MenuItem { iconText: "\uf10b"; text: strings.t("menuOpen"); onClicked: root.menuAction("open") }
+            MenuItem { iconText: "\uf021"; text: strings.t("menuRefresh"); onClicked: root.menuAction("refresh") }
+            Ui.PanelSeparator { Layout.fillWidth: true }
+            MenuItem {
+                iconText: root.serviceAction === "current" ? "\uf00c" : "\uf019"
+                text: strings.t("menuService_" + root.serviceAction).replace("%1", root.snapshot.target || "")
+                selected: root.serviceAction === "install" || root.serviceAction === "update"
+                onClicked: root.menuAction("service")
+            }
         }
     }
 }

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.lightcc.phonelink",
   "name": "Phonelink (scrcpy)",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "author": "Michael Scott Leiter (@MikeLeiterDev)",
   "license": "MIT",
   "description": "Android USB and wireless screen mirroring controls for the Omarchy bar, with guided installation of the bundled Phonelink service.",
