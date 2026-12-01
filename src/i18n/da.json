@@ -34,7 +34,7 @@
   "Preferred connection": "Foretrukken forbindelse",
   "Recover scrcpy after a crash (up to 5 attempts)": "Genstart scrcpy efter nedbrud (op til 5 forsøg)",
   "Restore Wireless via USB": "Gendan trådløs forbindelse via USB",
-  "Restore wireless through USB when opening the screen": "Gendan trådløs forbindelse via USB, når skærmen åbnes",
+  "Repair wireless debugging automatically through USB": "Reparér trådløs fejlfinding automatisk via USB",
   "SCREEN": "SKÆRM",
   "Set your phone serial in Settings": "Angiv telefonens serienummer i Indstillinger",
   "The tray stays available when the screen closes.": "Systembakken er stadig tilgængelig, når skærmen lukkes.",

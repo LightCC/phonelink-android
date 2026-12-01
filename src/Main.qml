@@ -151,6 +151,18 @@ ApplicationWindow {
                         onClicked: backend.RestoreWireless()
                         ToolTip.visible: hovered && !win.captureMode; ToolTip.text: qsTr("Restore wireless debugging through an authorized USB connection.")
                     }
+                    CompactButton {
+                        objectName: "enableWirelessButton"
+                        text: qsTr("Enable Wi-Fi Debugging"); visible: win.live.wirelessDebug === "off"; enabled: win.live.usbReady && !backend.busy
+                        onClicked: backend.EnableWireless()
+                    }
+                    CompactButton {
+                        objectName: "phoneSettingsButton"
+                        text: qsTr("Open on Phone"); visible: win.live.wirelessDebug === "phone action required" || win.live.wirelessDebug === "off"
+                        enabled: win.live.usbReady || win.live.wirelessReady
+                        onClicked: backend.OpenWirelessSettings()
+                        ToolTip.visible: hovered && !win.captureMode; ToolTip.text: qsTr("Open Developer options on the phone. Use Open Screen to tap it from this PC.")
+                    }
                 }
                 StackLayout {
                     currentIndex: win.selectedTab; Layout.fillWidth: true; Layout.fillHeight: true
@@ -176,7 +188,13 @@ ApplicationWindow {
                                 }
                                 StatusTile {
                                     heading: qsTr("WIRELESS"); ready: win.live.wirelessReady
-                                    value: win.live.wirelessReady ? qsTr("Connected") : win.live.wireless === "connecting" ? qsTr("Connecting…") : win.live.wireless === "identity not verified" ? qsTr("Unverified phone") : qsTr("Not connected")
+                                    value: win.live.wirelessReady ? qsTr("Connected")
+                                         : win.live.wireless === "identity not verified" ? qsTr("Unverified phone")
+                                         : ({ "off": qsTr("Debugging off"), "enabling": qsTr("Turning on…"), "checking": qsTr("Checking phone…"),
+                                              "port changed": qsTr("Port changed · updating"), "endpoint stale": qsTr("Saved port stale"),
+                                              "reconnecting": qsTr("Reconnecting…"), "phone action required": qsTr("Action on phone"),
+                                              "usb needed": qsTr("Connect USB to repair") })[win.live.wirelessDebug]
+                                           || (win.live.wireless === "connecting" ? qsTr("Connecting…") : qsTr("Not connected"))
                                     detail: win.live.endpoint || qsTr("Not discovered")
                                 }
                                 StatusTile {
@@ -185,6 +203,7 @@ ApplicationWindow {
                                     detail: win.live.running ? win.prefs.audio ? qsTr("Audio on this PC") : qsTr("Audio on phone") : qsTr("Open Screen to start")
                                 }
                             }
+                            PlainLabel { objectName: "wirelessAction"; text: win.live.wirelessAction || ""; color: "#dce3ed"; visible: text.length > 0 && !win.live.wirelessReady; Layout.fillWidth: true; font.pixelSize: 12 }
                             PlainLabel { text: win.live.error; color: "#f3ba8b"; visible: text.length > 0; Layout.fillWidth: true; font.pixelSize: 12 }
                             PlainLabel { text: win.live.serial || qsTr("Set your phone serial in Settings"); color: "#8493a6"; font.family: "monospace"; font.pixelSize: 11; Layout.fillWidth: true }
                         }
@@ -200,7 +219,7 @@ ApplicationWindow {
                         PlainLabel { text: qsTr("Preferred connection") }
                         ComboBox { id: transport; model: [qsTr("Automatic · prefer wireless"), qsTr("USB only"), qsTr("Wireless only")]; currentIndex: 0; Layout.fillWidth: true }
                         CheckBox { id: recovery; text: qsTr("Recover scrcpy after a crash (up to 5 attempts)"); checked: false; Layout.fillWidth: true; contentItem: Text { text: parent.text; font: parent.font; color: "#dce3ed"; wrapMode: Text.Wrap; textFormat: Text.PlainText; leftPadding: parent.indicator.width + parent.spacing; verticalAlignment: Text.AlignVCenter } }
-                        CheckBox { id: boot; text: qsTr("Restore wireless through USB when opening the screen"); checked: false; Layout.fillWidth: true; contentItem: Text { text: parent.text; font: parent.font; color: "#dce3ed"; wrapMode: Text.Wrap; textFormat: Text.PlainText; leftPadding: parent.indicator.width + parent.spacing; verticalAlignment: Text.AlignVCenter } }
+                        CheckBox { id: boot; text: qsTr("Repair wireless debugging automatically through USB"); checked: false; Layout.fillWidth: true; contentItem: Text { text: parent.text; font: parent.font; color: "#dce3ed"; wrapMode: Text.Wrap; textFormat: Text.PlainText; leftPadding: parent.indicator.width + parent.spacing; verticalAlignment: Text.AlignVCenter } }
                         CheckBox { id: audio; text: qsTr("Forward phone audio to this PC"); checked: false; Layout.fillWidth: true; contentItem: Text { text: parent.text; font: parent.font; color: "#dce3ed"; wrapMode: Text.Wrap; textFormat: Text.PlainText; leftPadding: parent.indicator.width + parent.spacing; verticalAlignment: Text.AlignVCenter } }
                         CheckBox { id: autoOpen; text: qsTr("Start phone mirroring when Phonelink starts"); checked: false; Layout.fillWidth: true; contentItem: Text { text: parent.text; font: parent.font; color: "#dce3ed"; wrapMode: Text.Wrap; textFormat: Text.PlainText; leftPadding: parent.indicator.width + parent.spacing; verticalAlignment: Text.AlignVCenter } }
                         CheckBox { id: showPanel; text: qsTr("Show status panel when Phonelink starts"); checked: false; Layout.fillWidth: true; contentItem: Text { text: parent.text; font: parent.font; color: "#dce3ed"; wrapMode: Text.Wrap; textFormat: Text.PlainText; leftPadding: parent.indicator.width + parent.spacing; verticalAlignment: Text.AlignVCenter } }

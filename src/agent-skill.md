@@ -5,6 +5,9 @@ description: Inspect and manage the local Phonelink tray service and USB or wire
 
 Run `phonelink status --json` for live connection state and saved phone profiles.
 Use `phonelink start`, `phonelink stop`, or `phonelink retry` for screen control.
+Check `wirelessDebug`, `wirelessAction` and `wirelessDebugDetail` in status before guessing why wireless fails;
+with USB connected they come from the phone's own Wireless debugging record (setting, trusted network, port).
+Use `phonelink enable-wireless` to turn on a disabled setting and `phonelink wireless-settings` to open Developer options on the phone.
 Use `phonelink restore-wireless` only when the authorized phone is connected through USB.
 It toggles modern Android wireless debugging; it does not enable legacy TCP port 5555.
 Use `systemctl --user status phonelink.service` and `journalctl --user -u phonelink.service` for service diagnostics.

@@ -26,6 +26,7 @@ class Backend : public QObject {
     static bool validEndpoint(const QString &endpoint);
     static int retryDelay(int attempt);
     static QMap<QString, QString> parseDevices(const QString &output);
+    static QVariantMap parseWirelessProbe(const QString &output);
     Q_INVOKABLE bool savePreferences(const QString &serial, const QString &endpoint, const QString &transport,
                                      bool retry, bool audio, bool bootstrap, bool autoOpen, bool showPanel = false);
     Q_INVOKABLE void openHistory();
@@ -35,7 +36,9 @@ class Backend : public QObject {
     void Start();
     void Stop();
     void Retry();
-    void RestoreWireless();
+    QString RestoreWireless();
+    QString EnableWireless();
+    QString OpenWirelessSettings();
     QString Status() const;
   signals:
     void changed();
@@ -45,6 +48,10 @@ class Backend : public QObject {
     using Done = std::function<void(int, QString)>;
     void command(const QString &program, const QStringList &args, Done done, int timeout = 4000);
     void inspectWireless(const QMap<QString, QString> &devices, const QString &advertised);
+    void probeWireless(const QMap<QString, QString> &devices, const QString &advertised);
+    void applyProbe(const QMap<QString, QString> &devices, const QString &advertised, const QVariantMap &probe);
+    void setWirelessDebug(const QString &state, const QString &action = {});
+    void setWirelessSetting(bool enabled, const QString &reason);
     void verifyWireless(const QString &target, const QString &endpoint);
     void finishScan();
     void bootstrap();
@@ -61,13 +68,15 @@ class Backend : public QObject {
     QString m_history, m_usbStatus = "absent", m_wirelessStatus = "not discovered", m_endpoint,
                        m_wirelessTarget;
     QString m_mirrorStatus = "Stopped", m_error, m_usbId, m_activeTarget, m_model, m_android;
+    QString m_debugState = "unknown", m_debugAction, m_debugReason;
+    QVariantMap m_debugDetail;
     QStringList m_recent;
     QJsonObject m_profiles;
     QByteArray m_lastSnapshot;
     bool m_busy = false, m_bootstrapping = false, m_bootstrapRequested = false, m_bootstrapAttempted = false;
     bool m_usbPresent = false, m_usbReady = false, m_wirelessReady = false, m_wanted = false,
          m_shuttingDown = false;
-    bool m_deliberateStop = false;
+    bool m_deliberateStop = false, m_autoRepairAttempted = false, m_endpointStale = false;
     int m_attempt = 0;
-    qint64 m_lastConnect = 0;
+    qint64 m_lastConnect = 0, m_lastProbe = 0;
 };

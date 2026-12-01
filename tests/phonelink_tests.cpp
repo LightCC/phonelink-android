@@ -31,7 +31,7 @@ private slots:
  }
  void init(){
     QSettings s("omarchy","phonelink");s.clear();s.setValue("serial","TESTPHONE");s.setValue("bootstrap",false);s.sync();
-    for(const auto &file:QStringList{"connected","available","usb","identity","launches","arguments","android"})QFile::remove(root.filePath(file));
+    for(const auto &file:QStringList{"connected","available","usb","identity","launches","arguments","android","wifi","trusted","mdnsoff","stuck","settings-opened"})QFile::remove(root.filePath(file));
     QDir(root.filePath("state")).removeRecursively();
     write("mode","hold");write("endpoint","192.168.1.50:34567");
  }
@@ -118,6 +118,57 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(b.state().value("wirelessReady").toBool(),10000);
     QTRY_COMPARE_WITH_TIMEOUT(launches(),1,10000);QCOMPARE(b.state().value("target").toString(),QString("192.168.1.50:34567"));
     b.Stop();
+ }
+ void parsesWirelessProbe(){
+    const auto p=Backend::parseWirelessProbe("debugging_manager={\n user_keys=abc\n adb_wifi={\n  enabled=true\n  network_ssid=\"Home\"\n  is_trusted_network=true\n  tls_port=43637\n }\n}\n__PHONELINK_IP__\n30: wlan0    inet 192.168.1.184/24 brd 192.168.1.255 scope global wlan0\n");
+    QVERIFY(p.value("known").toBool());QVERIFY(p.value("enabled").toBool());QCOMPARE(p.value("port").toInt(),43637);
+    QCOMPARE(p.value("trusted").toString(),QString("true"));QCOMPARE(p.value("ip").toString(),QString("192.168.1.184"));
+    QVERIFY(!Backend::parseWirelessProbe("no adb manager here").value("known").toBool());
+ }
+ void staleSavedPortIsReplacedOverUsb(){
+    // Today's failure: setting on, port changed, mDNS silent, saved port refusing connections.
+    QSettings s("omarchy","phonelink");s.setValue("endpoint","192.168.1.50:32941");s.sync();
+    write("usb","1");write("available","1");write("mdnsoff","1");write("endpoint","192.168.1.50:43637");Backend b;
+    QTRY_VERIFY_WITH_TIMEOUT(b.state().value("wirelessReady").toBool() && !b.busy(),10000);
+    QCOMPARE(b.state().value("endpoint").toString(),QString("192.168.1.50:43637"));
+    QCOMPARE(b.state().value("wirelessDebug").toString(),QString("connected"));
+    QCOMPARE(QSettings("omarchy","phonelink").value("endpoint").toString(),QString("192.168.1.50:43637"));
+    QCOMPARE(b.state().value("wirelessDebugDetail").toMap().value("setting").toString(),QString("on"));
+    QByteArray history;QDir directory(b.historyDirectory());
+    for(const auto &name:directory.entryList({"*.jsonl"})){QFile file(directory.filePath(name));QVERIFY(file.open(QIODevice::ReadOnly));history+=file.readAll();}
+    QVERIFY(history.contains("wireless-endpoint-changed"));QVERIFY(history.contains("192.168.1.50:32941 -> 192.168.1.50:43637"));
+ }
+ void disabledSettingIsReportedAndCanBeEnabled(){
+    write("usb","1");write("wifi","0");Backend b;
+    QTRY_COMPARE_WITH_TIMEOUT(b.state().value("wirelessDebug").toString(),QString("off"),10000);
+    QVERIFY(!b.state().value("wirelessAction").toString().isEmpty());QVERIFY(!b.state().value("wirelessReady").toBool());
+    QTRY_VERIFY(!b.busy());QVERIFY(!b.EnableWireless().isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(b.state().value("wirelessReady").toBool(),10000);
+    QCOMPARE(b.state().value("wirelessDebug").toString(),QString("connected"));
+ }
+ void disabledSettingIsRepairedAutomatically(){
+    QSettings s("omarchy","phonelink");s.setValue("bootstrap",true);s.sync();
+    write("usb","1");write("wifi","0");Backend b;
+    QTRY_VERIFY_WITH_TIMEOUT(b.state().value("wirelessReady").toBool(),15000);
+    QCOMPARE(b.state().value("wirelessDebug").toString(),QString("connected"));
+ }
+ void missingPortAsksForPhoneAction(){
+    QSettings s("omarchy","phonelink");s.setValue("bootstrap",true);s.sync();
+    write("usb","1");write("wifi","1");write("stuck","1");Backend b;
+    QTRY_COMPARE_WITH_TIMEOUT(b.state().value("wirelessDebug").toString(),QString("phone action required"),15000);
+    QVERIFY(b.state().value("wirelessAction").toString().contains("Wireless debugging"));
+    QVERIFY(!b.OpenWirelessSettings().isEmpty());QTRY_VERIFY(QFile::exists(root.filePath("settings-opened")));
+ }
+ void untrustedNetworkAsksForPhoneAction(){
+    write("usb","1");write("available","1");write("trusted","false");Backend b;
+    QTRY_COMPARE_WITH_TIMEOUT(b.state().value("wirelessDebug").toString(),QString("phone action required"),10000);
+    QVERIFY(b.state().value("wirelessAction").toString().contains("network"));
+ }
+ void wirelessFailureWithoutUsbExplainsRepair(){
+    write("endpoint","192.168.1.50:43637");QSettings s("omarchy","phonelink");s.setValue("endpoint","192.168.1.50:32941");s.sync();
+    Backend b;QTRY_COMPARE_WITH_TIMEOUT(b.state().value("wirelessDebug").toString(),QString("usb needed"),10000);
+    QVERIFY(b.state().value("wirelessAction").toString().contains("Connect USB"));
+    QVERIFY(b.RestoreWireless().startsWith("Not restored"));
  }
  void themeAndLanguage(){
     QTemporaryDir d;Theme theme(d.path());QCOMPARE(theme.accent(),QString("#FFD60A"));

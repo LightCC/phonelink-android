@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Automatic wireless repair over USB (#10)
+
+With USB connected, Phonelink reads the phone's own Wireless debugging record
+(`dumpsys adb`) and Wi-Fi address, replaces a stale saved port, and reconnects
+automatically. It turns on a disabled setting, or restarts one that offers no port,
+once over USB, and otherwise explains the phone-side step. New `wirelessDebug`,
+`wirelessAction` and `wirelessDebugDetail` status fields, panel guidance, **Enable
+Wi-Fi Debugging** and **Open on Phone** actions, and `enable-wireless` /
+`wireless-settings` commands. `restore-wireless` now reports its outcome. Blind
+off/on toggling is kept only for phones without a readable adb_wifi record.
+
 ## 0.0.4 — Right-click menu and up-to-date service state
 
 Right-click opens a titled Phonelink menu with status, installed service version, Open,
