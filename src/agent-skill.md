@@ -19,3 +19,9 @@ The bar bridge polls the session bus directly. A busy label means IPC missed its
 After three missed polls, the widget reports unavailable. Start the service only
 when the bus reports that it has no owner. An unchanged phone profile is saved
 at most once per ten minutes to refresh its last-seen timestamps.
+
+Enable **Low-resource video** in Settings before starting mirroring to cap scrcpy
+at 1280 pixels, 4 Mbps, and 30 fps. It defaults off.
+Use `systemctl --user show phonelink.service -p WatchdogUSec -p WatchdogTimestampMonotonic`
+to check systemd watchdog configuration and heartbeats. Recovery is deferred while
+the scrcpy child is alive so an existing mirroring session can continue.

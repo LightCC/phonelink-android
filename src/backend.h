@@ -22,13 +22,15 @@ class Backend : public QObject {
     QVariantMap preferences() const;
     QString recentLog() const { return m_recent.join('\n'); }
     QString historyDirectory() const { return m_history; }
+    const QProcess &mirrorProcess() const { return m_mirror; }
     bool busy() const { return m_busy || m_bootstrapping; }
     static bool validEndpoint(const QString &endpoint);
     static int retryDelay(int attempt);
     static QMap<QString, QString> parseDevices(const QString &output);
     static QVariantMap parseWirelessProbe(const QString &output);
     Q_INVOKABLE bool savePreferences(const QString &serial, const QString &endpoint, const QString &transport,
-                                     bool retry, bool audio, bool bootstrap, bool autoOpen, bool showPanel = false);
+                                     bool retry, bool audio, bool bootstrap, bool autoOpen, bool showPanel = false,
+                                     bool lowResourceVideo = false);
     Q_INVOKABLE void openHistory();
     Q_INVOKABLE void refresh();
   public slots:

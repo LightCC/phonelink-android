@@ -72,6 +72,7 @@ QVariantMap Backend::preferences() const {
             {"transport", m_settings.value("transport", "auto").toString()},
             {"retry", m_settings.value("retry", true).toBool()},
             {"audio", m_settings.value("audio", false).toBool()},
+            {"lowResourceVideo", m_settings.value("lowResourceVideo", false).toBool()},
             {"bootstrap", m_settings.value("bootstrap", true).toBool()},
             {"autoOpen", m_settings.value("autoOpen", false).toBool()},
             {"showPanel", m_settings.value("showPanel", false).toBool()}};
@@ -154,7 +155,7 @@ QVariantMap Backend::parseWirelessProbe(const QString &output) {
     return probe;
 }
 bool Backend::savePreferences(const QString &serial, const QString &endpoint, const QString &transport,
-                              bool retry, bool audio, bool boot, bool autoOpen, bool showPanel) {
+                              bool retry, bool audio, bool boot, bool autoOpen, bool showPanel, bool lowResourceVideo) {
     static const QRegularExpression validSerial("^[A-Za-z0-9._-]{1,128}$");
     if (!validSerial.match(serial).hasMatch() || (!endpoint.isEmpty() && !validEndpoint(endpoint)) ||
         !QStringList{"auto", "usb", "wireless"}.contains(transport)) {
@@ -172,6 +173,7 @@ bool Backend::savePreferences(const QString &serial, const QString &endpoint, co
     m_settings.setValue("transport", transport);
     m_settings.setValue("retry", retry);
     m_settings.setValue("audio", audio);
+    m_settings.setValue("lowResourceVideo", lowResourceVideo);
     m_settings.setValue("bootstrap", boot);
     m_settings.setValue("autoOpen", autoOpen);
     m_settings.setValue("showPanel", showPanel);
@@ -785,6 +787,8 @@ void Backend::maybeStart() {
     QStringList args{"--serial", target, "--window-title", "Phonelink — Phone screen"};
     if (!m_settings.value("audio", false).toBool())
         args << "--no-audio";
+    if (m_settings.value("lowResourceVideo", false).toBool())
+        args << "--max-size=1280" << "--video-bit-rate=4M" << "--max-fps=30";
     record("screen-started", m_mirrorStatus);
     m_mirror.start(scrcpy(), args);
     m_stableTimer.start();

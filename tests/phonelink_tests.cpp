@@ -14,6 +14,12 @@
 #include "tray.h"
 #include "theme.h"
 #include "translator.h"
+#include "watchdog.h"
+#include <cstring>
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 class PhonelinkTests:public QObject {
  Q_OBJECT
  QTemporaryDir root;
@@ -60,6 +66,69 @@ private slots:
     writeExpiry(QDateTime::currentSecsSinceEpoch()+25);QVERIFY(Tray::pluginLeaseActive(path));
     writeExpiry(QDateTime::currentSecsSinceEpoch()-1);QVERIFY(!Tray::pluginLeaseActive(path));
     writeExpiry(QDateTime::currentSecsSinceEpoch()+3600);QVERIFY(!Tray::pluginLeaseActive(path));
+ }
+ void watchdogKeepsActiveMirrorAndStopsPingingAfterItExits(){
+    struct Socket {
+        int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        ~Socket() { if (fd >= 0) close(fd); }
+        bool drainHeartbeats() const {
+            char message[128];
+            bool heartbeat = false;
+            ssize_t count;
+            while ((count = recv(fd, message, sizeof message, 0)) > 0)
+                heartbeat |= QByteArray(message, count) == "WATCHDOG=1";
+            return heartbeat;
+        }
+    } receiver;
+    QVERIFY(receiver.fd >= 0);
+    const auto address = QFile::encodeName(root.filePath("notify"));
+    sockaddr_un socketAddress{};
+    socketAddress.sun_family = AF_UNIX;
+    QVERIFY(address.size() < qsizetype(sizeof socketAddress.sun_path));
+    std::memcpy(socketAddress.sun_path, address.constData(), address.size() + 1);
+    QCOMPARE(bind(receiver.fd, reinterpret_cast<sockaddr *>(&socketAddress), sizeof socketAddress), 0);
+
+    QProcess mirror;
+    qputenv("NOTIFY_SOCKET", address);
+    qputenv("WATCHDOG_USEC", "800000");
+    {
+        Watchdog watchdog(mirror);
+        bool heartbeat = false;
+        QTRY_VERIFY_WITH_TIMEOUT(heartbeat = heartbeat || receiver.drainHeartbeats(), 2000);
+        mirror.start("/usr/bin/sleep", {"20"});
+        QVERIFY(mirror.waitForStarted());
+
+        // Block the main thread while the separate heartbeat thread keeps mirroring alive.
+        QTest::qSleep(1000);
+        receiver.drainHeartbeats();
+        QTest::qSleep(600);
+        const bool keptMirrorAlive = receiver.drainHeartbeats();
+        const int signalResult = kill(mirror.processId(), SIGTERM);
+        QTest::qSleep(600);
+        receiver.drainHeartbeats();
+        QTest::qSleep(600);
+        const bool pingedWithNoMirror = receiver.drainHeartbeats();
+        heartbeat = false;
+        QTRY_VERIFY_WITH_TIMEOUT(heartbeat = heartbeat || receiver.drainHeartbeats(), 2000);
+        QVERIFY(keptMirrorAlive);
+        QCOMPARE(signalResult, 0);
+        QVERIFY(!pingedWithNoMirror);
+    }
+    qunsetenv("WATCHDOG_USEC");
+    qunsetenv("NOTIFY_SOCKET");
+ }
+ void lowResourceVideoUsesOptInCaps(){
+    write("usb","1");Backend b(nullptr,false);
+    QCOMPARE(b.preferences().value("lowResourceVideo").toBool(),false);
+    QVERIFY(b.savePreferences("TESTPHONE","","usb",true,false,false,false,false,true));
+    QCOMPARE(b.preferences().value("lowResourceVideo").toBool(),true);
+    b.Start();
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(root.filePath("arguments")),10000);
+    QFile args(root.filePath("arguments"));QVERIFY(args.open(QIODevice::ReadOnly));
+    const auto options=args.readAll().split(' ');
+    for(const auto &option:QList<QByteArray>{"--max-size=1280","--video-bit-rate=4M","--max-fps=30","--no-audio"})
+        QVERIFY(options.contains(option));
+    b.Stop();
  }
  void endpointsArePrivateAndValid(){
     QVERIFY(Backend::validEndpoint("192.168.1.50:34567"));QVERIFY(Backend::validEndpoint("100.118.49.98:30001"));
