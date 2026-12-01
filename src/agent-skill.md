@@ -15,3 +15,7 @@ History is under `$XDG_STATE_HOME/omarchy/phonelink/history` (default `~/.local/
 `phones.json` retains verified phone identities and previous endpoints; daily JSONL files record events.
 Do not replace or delete existing ADB keys. Do not pair a new phone without user authorization.
 If pairing requires a secret, use the host assistant secure secret tool rather than asking for it in chat.
+The bar bridge polls the session bus directly. A busy label means IPC missed its deadline.
+After three missed polls, the widget reports unavailable. Start the service only
+when the bus reports that it has no owner. An unchanged phone profile is saved
+at most once per ten minutes to refresh its last-seen timestamps.

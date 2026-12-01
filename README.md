@@ -83,7 +83,10 @@ omarchy plugin enable io.github.lightcc.phonelink
 omarchy plugin remove io.github.lightcc.phonelink --yes
 ```
 
-The widget refreshes a small state summary every eight seconds. It renews a 25-second
+The widget polls the session D-Bus every eight seconds and caches the installed
+binary version until the executable changes. A missed reply shows Busy, then
+Unavailable after three consecutive misses. The widget offers Start only when
+the service name has no owner. It renews a 25-second
 runtime lease that temporarily makes the standalone tray item passive. If the widget
 is disabled/removed, Python is unavailable, or the shell crashes, the lease expires
 and the standalone tray returns within 25 seconds (plus its one-second check interval).
@@ -347,6 +350,8 @@ Android version, USB vendor/product identifier and verified USB or wireless targ
 Wireless records include IP, port, and first/last-seen times. Previous endpoints remain
 when a new one is found. Metadata changes preserve prior details in the event log.
 Historical imports retain their source and do not claim a new live verification.
+Unchanged profiles are written at most once per ten minutes to refresh last-seen
+timestamps. New endpoints and metadata changes are saved immediately.
 
 History is local to the desktop, not part of the source repository. It contains phone
 and network identifiers, but no screen captures, messages, pairing codes or ADB private

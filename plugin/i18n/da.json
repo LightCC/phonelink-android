@@ -1,4 +1,5 @@
 {
+  "busy": "Phonelink er optaget",
   "title": "Phonelink",
   "checking": "Kontrollerer tjenesten…",
   "missing": "Backend mangler. Klik for at få hjælp til installation.",
