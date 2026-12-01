@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("phonelink");
     app.setOrganizationName("omarchy");
-    app.setApplicationVersion("0.0.4");
+    app.setApplicationVersion("0.0.5");
     app.setDesktopFileName("phonelink");
     app.setWindowIcon(QIcon(":/phonelink.svg"));
     app.setQuitOnLastWindowClosed(false);
@@ -44,7 +44,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (action == "--version") {
-        QTextStream(stdout) << "0.0.4\n";
+        QTextStream(stdout) << app.applicationVersion() << '\n';
         return 0;
     }
     if (action == "skill") {
