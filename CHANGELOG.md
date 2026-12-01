@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Automatic wireless repair over USB (#10)
+## 0.0.5 — Wireless repair and performance
 
 With USB connected, Phonelink reads the phone's own Wireless debugging record
 (`dumpsys adb`) and Wi-Fi address, replaces a stale saved port, and reconnects
@@ -10,6 +10,14 @@ once over USB, and otherwise explains the phone-side step. New `wirelessDebug`,
 Wi-Fi Debugging** and **Open on Phone** actions, and `enable-wireless` /
 `wireless-settings` commands. `restore-wireless` now reports its outcome. Blind
 off/on toggling is kept only for phones without a readable adb_wifi record.
+
+Phone history writes only on meaningful changes or after ten minutes to refresh
+last-seen times. The bar polls D-Bus, caches the service version, and reports
+busy replies before marking the service unavailable (#12).
+
+Low-resource video is opt-in and caps scrcpy at 1280 pixels, 4 Mbps, and
+30 fps. The systemd watchdog restarts a stalled tray after active scrcpy
+mirroring ends (#14).
 
 ## 0.0.4 — Right-click menu and up-to-date service state
 
