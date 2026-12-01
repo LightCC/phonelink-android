@@ -11,6 +11,9 @@ Ui.BarWidget {
     implicitHeight: button.implicitHeight
     property var snapshot: ({available: false, code: "checking"})
     property string output: ""
+    property int missedPolls: 0
+    property string binaryKey: ""
+    property string backendVersion: ""
     property bool pendingOpen: false
     property bool menuOpen: false
     readonly property var uiFont: Commons.Style.font
@@ -47,8 +50,7 @@ Ui.BarWidget {
     function refresh() {
         if (request.running) return
         root.output = ""
-        if (!root.snapshot.available) root.snapshot = {available: false, code: "unavailable"}
-        request.command = ["python3", root.helperPath, "status"]
+        request.command = ["python3", root.helperPath, "status", root.binaryKey, root.backendVersion]
         request.running = true
     }
     function open() {
@@ -93,11 +95,25 @@ Ui.BarWidget {
         id: request
         stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.output = text }
         onExited: function(exitCode) {
+            let result = {available: false, code: "busy"}
             try {
                 const parsed = JSON.parse(root.output)
-                if (parsed && typeof parsed.available === "boolean" && typeof parsed.code === "string") root.snapshot = parsed
-                else root.snapshot = {available: false, code: "unavailable"}
-            } catch (e) { root.snapshot = {available: false, code: "unavailable"} }
+                if (parsed && typeof parsed.available === "boolean" && typeof parsed.code === "string")
+                    result = parsed
+            } catch (e) {
+                // Count a helper failure as a missed poll.
+            }
+            if (typeof result.binaryKey === "string") {
+                root.binaryKey = result.binaryKey
+                root.backendVersion = result.version || ""
+            }
+            if (result.code === "busy" || result.code === "unavailable") {
+                root.missedPolls = Math.min(root.missedPolls + 1, 3)
+                result.code = root.missedPolls < 3 ? "busy" : "unavailable"
+            } else {
+                root.missedPolls = 0
+            }
+            root.snapshot = result
             if (root.pendingOpen) { root.pendingOpen = false; Qt.callLater(root.open) }
         }
     }

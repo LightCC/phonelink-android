@@ -71,7 +71,7 @@ class Backend : public QObject {
     QString m_debugState = "unknown", m_debugAction, m_debugReason;
     QVariantMap m_debugDetail;
     QStringList m_recent;
-    QJsonObject m_profiles;
+    QJsonObject m_profiles, m_persistedProfiles;
     QByteArray m_lastSnapshot;
     bool m_busy = false, m_bootstrapping = false, m_bootstrapRequested = false, m_bootstrapAttempted = false;
     bool m_usbPresent = false, m_usbReady = false, m_wirelessReady = false, m_wanted = false,

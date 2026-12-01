@@ -80,6 +80,18 @@ private slots:
     QVERIFY(!c.value("192.168.1.50:34567").toObject().value("firstSeen").toString().isEmpty());
     Backend restored(nullptr,false);QVERIFY(restored.state().value("profiles").toMap().contains("TESTPHONE"));
  }
+ void unchangedPollDoesNotRewriteProfiles(){
+    write("usb","1");Backend b(nullptr,false);b.refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(b.state().value("usbReady").toBool() && !b.busy(),10000);
+    QFile file(b.historyDirectory()+"/phones.json");
+    QVERIFY(file.open(QIODevice::ReadWrite));
+    const auto oldTime=QDateTime::currentDateTimeUtc().addDays(-1);
+    QVERIFY(file.setFileTime(oldTime,QFileDevice::FileModificationTime));
+    file.close();
+    b.refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(!b.busy(),10000);
+    QCOMPARE(QFileInfo(file).lastModified().toSecsSinceEpoch(),oldTime.toSecsSinceEpoch());
+ }
  void newEndpointsAndPhoneVersionsPreserveHistory(){
     write("available","1");Backend b;
     QTRY_VERIFY_WITH_TIMEOUT(b.state().value("wirelessReady").toBool() && !b.busy(),10000);

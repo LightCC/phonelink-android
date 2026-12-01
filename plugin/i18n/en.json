@@ -1,4 +1,5 @@
 {
+  "busy": "Phonelink is busy",
   "title": "Phonelink",
   "checking": "Checking service…",
   "missing": "Backend missing. Click for guided service installation.",

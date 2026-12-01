@@ -22,6 +22,7 @@ Backend::Backend(QObject *parent, bool monitor) : QObject(parent), m_settings("o
     QFile profiles(m_history + "/phones.json");
     if (profiles.open(QIODevice::ReadOnly))
         m_profiles = QJsonDocument::fromJson(profiles.readAll()).object();
+    m_persistedProfiles = m_profiles;
     m_poll.setInterval(5000);
     connect(&m_poll, &QTimer::timeout, this, &Backend::refresh);
     m_retryTimer.setSingleShot(true);
@@ -585,13 +586,19 @@ void Backend::rememberPhone(const QString &target, const QString &output, const 
     const QString serial = lines[0].trimmed(), now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
     QJsonObject phone = m_profiles.value(serial).toObject();
     const QJsonObject previous = phone;
+    const QDateTime seen = QDateTime::fromString(now, Qt::ISODate);
+    const auto refreshLastSeen = [&](QJsonObject &entry) {
+        const auto last = QDateTime::fromString(entry.value("lastSeen").toString(), Qt::ISODate);
+        if (!last.isValid() || last.secsTo(seen) >= 600 || last > seen)
+            entry["lastSeen"] = now;
+    };
     const bool metadataChanged = phone.value("model").toString() != m_model ||
                                  phone.value("android").toString() != m_android ||
                                  phone.value("manufacturer").toString() != lines[1].trimmed() ||
                                  (!m_usbId.isEmpty() && phone.value("usbId").toString() != m_usbId);
     if (phone.isEmpty())
         phone["firstSeen"] = now;
-    phone["lastSeen"] = now;
+    refreshLastSeen(phone);
     phone["serial"] = serial;
     phone["manufacturer"] = lines[1].trimmed();
     phone["model"] = m_model;
@@ -604,7 +611,7 @@ void Backend::rememberPhone(const QString &target, const QString &output, const 
     bool fresh = connection.isEmpty();
     if (fresh)
         connection["firstSeen"] = now;
-    connection["lastSeen"] = now;
+    refreshLastSeen(connection);
     connection["transport"] = target == serial ? "usb" : "wireless";
     connection["adbTarget"] = target;
     if (validEndpoint(endpoint)) {
@@ -614,14 +621,16 @@ void Backend::rememberPhone(const QString &target, const QString &output, const 
     }
     connections[key] = connection;
     phone["connections"] = connections;
+    if (phone == previous && m_persistedProfiles == m_profiles)
+        return;
     m_profiles[serial] = phone;
     QSaveFile file(m_history + "/phones.json");
-    if (file.open(QIODevice::WriteOnly)) {
-        file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
-        file.write(QJsonDocument(m_profiles).toJson());
-        if (!file.commit())
-            m_error = tr("Could not save phone history.");
-    } else
+    const auto data = QJsonDocument(m_profiles).toJson();
+    if (file.open(QIODevice::WriteOnly) &&
+        file.setPermissions(QFile::ReadOwner | QFile::WriteOwner) &&
+        file.write(data) == data.size() && file.commit())
+        m_persistedProfiles = m_profiles;
+    else
         m_error = tr("Could not save phone history.");
     if (metadataChanged)
         record("phone-metadata-changed",
