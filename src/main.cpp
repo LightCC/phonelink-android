@@ -24,7 +24,8 @@ int main(int argc, char **argv) {
     const bool capture = args.contains("--capture");
     const QString action = args.isEmpty() ? "open" : args.first();
     const bool cli =
-        QStringList{"status", "start", "stop", "retry", "restore-wireless", "skill", "--help", "--version"}
+        QStringList{"status",          "start",           "stop",  "retry",  "restore-wireless",
+                    "enable-wireless", "wireless-settings", "skill", "--help", "--version"}
             .contains(action);
     if (cli || capture)
         qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -37,7 +38,8 @@ int main(int argc, char **argv) {
     app.setQuitOnLastWindowClosed(false);
     if (action == "--help") {
         QTextStream(stdout)
-            << "phonelink open | status [--json] | start | stop | retry | restore-wireless | --tray\n";
+            << "phonelink open | status [--json] | start | stop | retry | restore-wireless | enable-wireless |"
+               " wireless-settings | --tray\n";
         return 0;
     }
     if (action == "--version") {
@@ -71,6 +73,8 @@ int main(int argc, char **argv) {
                                : action == "stop"             ? "Stop"
                                : action == "retry"            ? "Retry"
                                : action == "restore-wireless" ? "RestoreWireless"
+                               : action == "enable-wireless"  ? "EnableWireless"
+                               : action == "wireless-settings" ? "OpenWirelessSettings"
                                                               : "Show";
         QDBusInterface existing("org.omarchy.Phonelink", "/Phonelink", "org.omarchy.Phonelink", bus);
         auto reply = existing.call(method);
@@ -78,7 +82,8 @@ int main(int argc, char **argv) {
             QTextStream(stderr) << reply.errorMessage() << '\n';
             return 1;
         }
-        if (action == "status" && !reply.arguments().isEmpty())
+        // Status prints JSON; wireless repair commands print what they started or why they could not.
+        if (!reply.arguments().isEmpty() && !reply.arguments().first().toString().isEmpty())
             QTextStream(stdout) << reply.arguments().first().toString() << '\n';
         return 0;
     }

@@ -279,9 +279,22 @@ The connection port can change after wireless debugging or the phone restarts.
 Phonelink can rediscover the advertised service; saved endpoints are checked against
 the configured phone serial before mirroring. It never assumes an old port still works.
 
-If wireless debugging stalls, connect authorized USB, stop mirroring, then choose
+**Automatic wireless repair over USB.** Whenever authorized USB is connected and
+wireless is not verified, Phonelink reads the phone's own Wireless debugging record
+(`dumpsys adb`: setting, trusted network, current port) and its Wi-Fi address. This
+works even when mDNS and `getprop` report nothing. If the saved port is stale, it
+switches to the current one, verifies the phone serial, saves it and reconnects. If the
+setting is off, or on without a port, it turns it on or restarts it once over USB (when
+**Repair wireless debugging automatically through USB** is enabled, the default). If only the phone can fix it, it says what
+to do. The panel and `phonelink status --json` show a specific `wirelessDebug` state:
+`checking`, `off`, `enabling`, `port changed`, `endpoint stale`, `reconnecting`,
+`connected`, `phone action required`, `usb needed`, `unknown` or `not used`.
+`wirelessAction` gives the next step, and `wirelessDebugDetail` gives the last reading.
+**Enable Wi-Fi Debugging** and **Open on Phone** appear when they apply. **Open on Phone**
+opens Developer options on the phone; use **Open Screen** to tap it from the PC.
+
+To force a restart manually, connect authorized USB, stop mirroring, then choose
 **Restore Wi-Fi**. This toggles modern wireless debugging off and on through USB.
-**Open Screen** can also do this when its automatic USB restoration setting is enabled.
 Android may still require an on-phone network approval or a new pairing operation.
 The app preserves existing ADB keys and does not enable legacy `adb tcpip 5555`.
 After the panel confirms wireless debugging is connected and the screen uses Wi-Fi,
@@ -349,6 +362,8 @@ phonelink start
 phonelink stop
 phonelink retry
 phonelink restore-wireless
+phonelink enable-wireless
+phonelink wireless-settings
 phonelink open
 phonelink skill install --json
 systemctl --user status phonelink.service
@@ -356,7 +371,8 @@ journalctl --user -u phonelink.service --no-pager -n 50
 ```
 
 Status returns live JSON and saved phone profiles. Other commands return 0 when accepted
-and 1 on an IPC error; inspect status for the asynchronous result. Start the service first.
+and 1 on an IPC error. `restore-wireless`, `enable-wireless` and `wireless-settings` also
+print what they started or why they could not; inspect status for the asynchronous result. Start the service first.
 The CLI does not need a display. The optional skill installer writes an agent guide to
 `${CODEX_HOME:-~/.codex}/skills/phonelink/`. If pairing needs a secret, an assistant must
 use its secure secret tool rather than requesting the code in chat.

@@ -83,6 +83,9 @@ QVariantMap Backend::state() const {
             {"usbId", m_usbId},
             {"wireless", m_wirelessStatus},
             {"wirelessReady", m_wirelessReady},
+            {"wirelessDebug", m_debugState},
+            {"wirelessAction", m_debugAction},
+            {"wirelessDebugDetail", m_debugDetail},
             {"endpoint", m_endpoint},
             {"mirror", m_mirrorStatus},
             {"target", m_activeTarget},
@@ -120,6 +123,35 @@ QMap<QString, QString> Backend::parseDevices(const QString &output) {
     }
     return devices;
 }
+QVariantMap Backend::parseWirelessProbe(const QString &output) {
+    // Parses `dumpsys adb` (Android 11+) plus `ip -4 -o addr show wlan0`. The adb_wifi block
+    // is the phone's own record of Wireless debugging; getprop and mDNS can be empty even
+    // while it is on and offering a port.
+    QVariantMap probe{{"known", false}, {"enabled", false}, {"trusted", QString()}, {"port", 0}, {"ip", QString()}};
+    const int block = output.indexOf("adb_wifi={");
+    if (block >= 0) {
+        probe["known"] = true;
+        const int end = output.indexOf('}', block);
+        for (const auto &raw : output.mid(block, end < 0 ? -1 : end - block).split('\n')) {
+            const QString line = raw.trimmed();
+            const int eq = line.indexOf('=');
+            if (eq <= 0)
+                continue;
+            const QString key = line.left(eq), value = line.mid(eq + 1).trimmed();
+            if (key == "enabled")
+                probe["enabled"] = value == "true";
+            else if (key == "is_trusted_network")
+                probe["trusted"] = value;
+            else if (key == "tls_port")
+                probe["port"] = value.toInt();
+        }
+    }
+    static const QRegularExpression inet("\\binet (\\d+\\.\\d+\\.\\d+\\.\\d+)/");
+    const auto match = inet.match(output.mid(qMax(0, output.indexOf("__PHONELINK_IP__"))));
+    if (output.contains("__PHONELINK_IP__") && match.hasMatch())
+        probe["ip"] = match.captured(1);
+    return probe;
+}
 bool Backend::savePreferences(const QString &serial, const QString &endpoint, const QString &transport,
                               bool retry, bool audio, bool boot, bool autoOpen, bool showPanel) {
     static const QRegularExpression validSerial("^[A-Za-z0-9._-]{1,128}$");
@@ -156,7 +188,9 @@ bool Backend::savePreferences(const QString &serial, const QString &endpoint, co
     m_usbReady = false;
     m_error.clear();
     m_bootstrapAttempted = false;
+    m_autoRepairAttempted = false;
     m_lastConnect = 0;
+    m_lastProbe = 0;
     record("settings-saved");
     refresh();
     return true;
@@ -254,8 +288,10 @@ void Backend::refresh() {
                       : devices.contains(serial) ? devices.value(serial)
                       : m_usbPresent             ? "USB debugging unavailable"
                                                  : "absent";
-        if (!m_usbReady)
+        if (!m_usbReady) {
             m_bootstrapAttempted = false;
+            m_autoRepairAttempted = false;
+        }
         command(adb(), {"mdns", "services"}, [this, devices, serial](int, QString mdns) {
             QString advertised;
             for (const auto &line : mdns.split('\n')) {
@@ -266,9 +302,143 @@ void Backend::refresh() {
                     break;
                 }
             }
-            inspectWireless(devices, advertised);
+            probeWireless(devices, advertised);
         });
     });
+}
+void Backend::setWirelessDebug(const QString &state, const QString &action) {
+    if (state == m_debugState && action == m_debugAction)
+        return;
+    const bool changedState = state != m_debugState;
+    m_debugState = state;
+    m_debugAction = action;
+    if (changedState)
+        record("wireless-debug-state", state);
+    emit changed();
+}
+void Backend::probeWireless(const QMap<QString, QString> &devices, const QString &advertised) {
+    const QString serial = m_settings.value("serial").toString();
+    if (m_settings.value("transport", "auto").toString() == "usb") {
+        setWirelessDebug("not used");
+        inspectWireless(devices, advertised);
+        return;
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    // Ask the phone over USB whenever wireless is not verified (at most every 15 s), or
+    // once a minute while it is, so a changed port or disabled setting is seen promptly.
+    const qint64 interval = m_wirelessReady && !m_endpointStale ? 60000 : 15000;
+    if (!m_usbReady || (m_lastProbe && now - m_lastProbe < interval)) {
+        inspectWireless(devices, advertised);
+        return;
+    }
+    m_lastProbe = now;
+    if (m_debugState == "unknown" || m_debugState == "usb needed")
+        setWirelessDebug("checking");
+    command(adb(),
+            {"-s", serial, "shell", "dumpsys adb; echo __PHONELINK_IP__; ip -4 -o addr show wlan0"},
+            [this, devices, advertised](int code, QString out) {
+                if (code != 0) {
+                    inspectWireless(devices, advertised);
+                    return;
+                }
+                applyProbe(devices, advertised, parseWirelessProbe(out));
+            },
+            6000);
+}
+void Backend::setWirelessSetting(bool enabled, const QString &reason) {
+    const QString serial = m_settings.value("serial").toString();
+    const QString value = enabled ? "1" : "0";
+    command(adb(), {"-s", serial, "shell", "settings put global adb_wifi_enabled " + value},
+            [this, enabled, reason](int code, QString out) {
+                record(code == 0 ? (enabled ? "wireless-enable-requested" : "wireless-disable-requested")
+                                 : "wireless-setting-failed",
+                       reason + (out.trimmed().isEmpty() ? QString() : " · " + out.trimmed().left(300)));
+                if (code != 0)
+                    m_error = tr("Could not change wireless debugging: %1").arg(out.trimmed());
+            });
+}
+void Backend::applyProbe(const QMap<QString, QString> &devices, const QString &advertised,
+                         const QVariantMap &probe) {
+    const bool known = probe.value("known").toBool(), enabled = probe.value("enabled").toBool();
+    const QString trusted = probe.value("trusted").toString(), ip = probe.value("ip").toString();
+    const int port = probe.value("port").toInt();
+    m_debugDetail = {{"setting", known ? (enabled ? "on" : "off") : "unknown"},
+                     {"trustedNetwork", trusted.isEmpty() ? "unknown" : trusted},
+                     {"port", port},
+                     {"ip", ip},
+                     {"checkedAt", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
+    if (!known) {
+        inspectWireless(devices, advertised);
+        return;
+    }
+    // A diagnosis replaces the generic connection error from an earlier attempt.
+    if (!m_debugReason.isEmpty() && m_error == m_debugReason)
+        m_error.clear();
+    const QString serial = m_settings.value("serial").toString();
+    const bool autoRepair = m_settings.value("bootstrap", true).toBool();
+    auto settle = [this](const QString &wireless) {
+        m_wirelessReady = false;
+        m_wirelessTarget.clear();
+        m_wirelessStatus = wireless;
+        finishScan();
+    };
+    if (!enabled) {
+        if (autoRepair && !m_autoRepairAttempted) {
+            m_autoRepairAttempted = true;
+            setWirelessDebug("enabling", tr("Turning on wireless debugging through USB…"));
+            setWirelessSetting(true, "automatic: setting was off");
+            m_lastProbe = 0;
+            m_lastConnect = 0;
+            settle("enabling");
+            QTimer::singleShot(2500, this, &Backend::refresh);
+            return;
+        }
+        if (m_autoRepairAttempted)
+            setWirelessDebug("phone action required",
+                             tr("Wireless debugging stayed off. Unlock the phone, open Developer options › "
+                                "Wireless debugging, turn it on and allow this Wi-Fi network."));
+        else
+            setWirelessDebug("off", tr("Wireless debugging is off on the phone. Choose Enable Wi-Fi Debugging, "
+                                       "or turn it on in Developer options › Wireless debugging."));
+        settle("debugging off");
+        return;
+    }
+    if (trusted == "false") {
+        setWirelessDebug("phone action required",
+                         tr("The phone has not allowed wireless debugging on its current Wi-Fi network. Unlock the "
+                            "phone, open Developer options › Wireless debugging and allow this network."));
+        settle("waiting for phone");
+        return;
+    }
+    const QString discovered = ip + ":" + QString::number(port);
+    if (port <= 0 || !validEndpoint(discovered)) {
+        if (autoRepair && !m_autoRepairAttempted) {
+            m_autoRepairAttempted = true;
+            setWirelessDebug("enabling", tr("Wireless debugging is on without a port. Restarting it through USB…"));
+            setWirelessSetting(false, "automatic: no port offered");
+            QTimer::singleShot(700, this, [this] { setWirelessSetting(true, "automatic: no port offered"); });
+            m_lastProbe = 0;
+            m_lastConnect = 0;
+            settle("enabling");
+            QTimer::singleShot(3000, this, &Backend::refresh);
+            return;
+        }
+        setWirelessDebug("phone action required",
+                         ip.isEmpty() ? tr("The phone is not on Wi-Fi. Connect it to the same network as this PC.")
+                                      : tr("Wireless debugging is on, but the phone is not offering a connection "
+                                           "port. Unlock the phone, open Developer options › Wireless debugging "
+                                           "and accept any prompt there."));
+        settle("no port");
+        return;
+    }
+    const QString saved = m_settings.value("endpoint").toString();
+    if (saved != discovered && !saved.isEmpty()) {
+        record("wireless-endpoint-changed", saved + " -> " + discovered);
+        setWirelessDebug("port changed", tr("The phone's wireless port changed. Updating and reconnecting…"));
+        m_lastConnect = 0;
+    }
+    m_endpointStale = false;
+    inspectWireless(devices, discovered);
 }
 void Backend::inspectWireless(const QMap<QString, QString> &devices, const QString &advertised) {
     const QString serial = m_settings.value("serial").toString();
@@ -291,6 +461,9 @@ void Backend::inspectWireless(const QMap<QString, QString> &devices, const QStri
     m_endpoint = endpoint;
     if (endpoint.isEmpty()) {
         m_wirelessStatus = "not discovered";
+        if (!m_usbReady && m_debugState != "not used")
+            setWirelessDebug("unknown", tr("Connect USB once so Phonelink can read the phone's wireless debugging "
+                                           "settings."));
         finishScan();
         return;
     }
@@ -301,6 +474,8 @@ void Backend::inspectWireless(const QMap<QString, QString> &devices, const QStri
     }
     m_lastConnect = now;
     m_wirelessStatus = "connecting";
+    if (m_debugState != "port changed" && m_debugState != "not used")
+        setWirelessDebug("reconnecting");
     emit changed();
     command(adb(), {"connect", endpoint}, [this, endpoint](int code, QString out) {
         if (code == 0 && (out.contains("connected to") || out.contains("already connected"))) {
@@ -308,7 +483,21 @@ void Backend::inspectWireless(const QMap<QString, QString> &devices, const QStri
             return;
         }
         m_wirelessStatus = "unavailable";
-        m_error = tr("Wireless connection failed: %1").arg(out.trimmed());
+        m_error = m_debugReason = tr("Wireless connection failed: %1").arg(out.trimmed());
+        if (m_debugState != "not used") {
+            if (m_usbReady) {
+                // Check the phone over USB on the next scan instead of retrying this endpoint.
+                m_endpointStale = true;
+                m_lastProbe = 0;
+                setWirelessDebug("endpoint stale", tr("Saved wireless port %1 refused the connection. Checking the "
+                                                      "phone over USB for its current port…")
+                                                       .arg(endpoint));
+            } else
+                setWirelessDebug("usb needed", tr("Saved wireless port %1 refused the connection. Wireless "
+                                                  "debugging may be off or its port changed. Connect USB so "
+                                                  "Phonelink can check and repair it automatically.")
+                                                   .arg(endpoint));
+        }
         finishScan();
     });
 }
@@ -325,6 +514,9 @@ void Backend::verifyWireless(const QString &target, const QString &endpoint) {
                     m_endpoint = endpoint;
                     m_wirelessStatus = "authorized";
                     m_error.clear();
+                    m_endpointStale = false;
+                    if (m_debugState != "not used")
+                        setWirelessDebug("connected");
                     if (validEndpoint(endpoint))
                         m_settings.setValue("endpoint", endpoint);
                     rememberPhone(target, out, endpoint);
@@ -351,10 +543,21 @@ void Backend::finishScan() {
             record("connection-changed");
         }
         emit changed();
+        // Blind off/on toggling is only a fallback for phones whose dumpsys gives no adb_wifi state;
+        // otherwise applyProbe() already chose the specific repair.
+        const QString setting = m_debugDetail.value("setting").toString();
+        const bool diagnosed = setting == "on" || setting == "off";
         if (m_bootstrapRequested ||
             (m_wanted && m_settings.value("transport", "auto").toString() != "usb" && !m_wirelessReady &&
-             m_usbReady && !m_bootstrapAttempted && m_settings.value("bootstrap", true).toBool())) {
+             m_usbReady && !m_bootstrapAttempted && !diagnosed && m_settings.value("bootstrap", true).toBool())) {
             bootstrap();
+            return;
+        }
+        // While a USB repair of wireless debugging is underway, wait for it rather than
+        // falling back to USB mirroring; the next scan starts the screen on whichever is ready.
+        if (m_debugState == "enabling" && m_mirror.state() == QProcess::NotRunning && m_wanted) {
+            m_mirrorStatus = "Waiting for wireless";
+            emit changed();
             return;
         }
         maybeStart();
@@ -427,11 +630,38 @@ void Backend::rememberPhone(const QString &target, const QString &output, const 
     if (fresh)
         record("connection-remembered", key);
 }
-void Backend::RestoreWireless() {
+QString Backend::RestoreWireless() {
+    if (!m_usbReady)
+        return tr("Not restored: connect USB and approve USB debugging on the phone first.");
+    if (m_mirror.state() != QProcess::NotRunning && m_activeTarget != m_settings.value("serial").toString())
+        return tr("Not restored: stop the wireless screen first.");
     m_bootstrapRequested = true;
     m_bootstrapAttempted = false;
+    m_autoRepairAttempted = false;
     if (!busy())
         bootstrap();
+    return tr("Restarting wireless debugging through USB. Run phonelink status for the result.");
+}
+QString Backend::EnableWireless() {
+    if (!m_usbReady)
+        return tr("Not enabled: connect USB and approve USB debugging on the phone first.");
+    setWirelessDebug("enabling", tr("Turning on wireless debugging through USB…"));
+    setWirelessSetting(true, "requested");
+    m_lastProbe = 0;
+    m_lastConnect = 0;
+    QTimer::singleShot(2500, this, &Backend::refresh);
+    return tr("Turning on wireless debugging. Run phonelink status for the result.");
+}
+QString Backend::OpenWirelessSettings() {
+    const QString target = m_usbReady ? m_settings.value("serial").toString() : m_wirelessTarget;
+    if (target.isEmpty())
+        return tr("The phone is not connected. Connect USB first.");
+    command(adb(), {"-s", target, "shell", "am start -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS"},
+            [this](int code, QString out) {
+                record(code == 0 ? "phone-settings-opened" : "phone-settings-failed", out.trimmed().left(300));
+            });
+    return tr("Opening Developer options on the phone. Unlock it, then open Wireless debugging. Open Screen "
+              "lets you do this from this PC.");
 }
 void Backend::bootstrap() {
     if (m_bootstrapping)
@@ -466,6 +696,7 @@ void Backend::bootstrap() {
                             [this](int result, QString output) {
                                 m_bootstrapping = false;
                                 m_lastConnect = 0;
+                                m_lastProbe = 0;
                                 m_wirelessReady = false;
                                 if (result != 0)
                                     m_error =
@@ -484,7 +715,9 @@ void Backend::Start() {
     m_error.clear();
     m_retryTimer.stop();
     m_bootstrapAttempted = false;
+    m_autoRepairAttempted = false;
     m_lastConnect = 0;
+    m_lastProbe = 0;
     record("screen-requested");
     refresh();
 }
@@ -510,7 +743,9 @@ void Backend::Retry() {
     m_retryTimer.stop();
     m_error.clear();
     m_lastConnect = 0;
+    m_lastProbe = 0;
     m_bootstrapAttempted = false;
+    m_autoRepairAttempted = false;
     record("manual-retry");
     refresh();
 }
