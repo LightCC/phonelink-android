@@ -28,6 +28,7 @@ ApplicationWindow {
         recovery.checked = p.retry
         boot.checked = p.bootstrap
         audio.checked = p.audio
+        lowResourceVideo.checked = p.lowResourceVideo
         autoOpen.checked = p.autoOpen
         showPanel.checked = p.showPanel
     }
@@ -221,9 +222,10 @@ ApplicationWindow {
                         CheckBox { id: recovery; text: qsTr("Recover scrcpy after a crash (up to 5 attempts)"); checked: false; Layout.fillWidth: true; contentItem: Text { text: parent.text; font: parent.font; color: "#dce3ed"; wrapMode: Text.Wrap; textFormat: Text.PlainText; leftPadding: parent.indicator.width + parent.spacing; verticalAlignment: Text.AlignVCenter } }
                         CheckBox { id: boot; text: qsTr("Repair wireless debugging automatically through USB"); checked: false; Layout.fillWidth: true; contentItem: Text { text: parent.text; font: parent.font; color: "#dce3ed"; wrapMode: Text.Wrap; textFormat: Text.PlainText; leftPadding: parent.indicator.width + parent.spacing; verticalAlignment: Text.AlignVCenter } }
                         CheckBox { id: audio; text: qsTr("Forward phone audio to this PC"); checked: false; Layout.fillWidth: true; contentItem: Text { text: parent.text; font: parent.font; color: "#dce3ed"; wrapMode: Text.Wrap; textFormat: Text.PlainText; leftPadding: parent.indicator.width + parent.spacing; verticalAlignment: Text.AlignVCenter } }
+                        CheckBox { id: lowResourceVideo; text: qsTr("Low-resource video"); checked: false; Layout.fillWidth: true; contentItem: Text { text: parent.text; font: parent.font; color: "#dce3ed"; wrapMode: Text.Wrap; textFormat: Text.PlainText; leftPadding: parent.indicator.width + parent.spacing; verticalAlignment: Text.AlignVCenter } }
                         CheckBox { id: autoOpen; text: qsTr("Start phone mirroring when Phonelink starts"); checked: false; Layout.fillWidth: true; contentItem: Text { text: parent.text; font: parent.font; color: "#dce3ed"; wrapMode: Text.Wrap; textFormat: Text.PlainText; leftPadding: parent.indicator.width + parent.spacing; verticalAlignment: Text.AlignVCenter } }
                         CheckBox { id: showPanel; text: qsTr("Show status panel when Phonelink starts"); checked: false; Layout.fillWidth: true; contentItem: Text { text: parent.text; font: parent.font; color: "#dce3ed"; wrapMode: Text.Wrap; textFormat: Text.PlainText; leftPadding: parent.indicator.width + parent.spacing; verticalAlignment: Text.AlignVCenter } }
-                        CompactButton { text: qsTr("Save Settings"); enabled: !backend.busy && !win.live.running; highlighted: true; onClicked: backend.savePreferences(serial.text.trim(),endpoint.text.trim(),["auto","usb","wireless"][transport.currentIndex],recovery.checked,audio.checked,boot.checked,autoOpen.checked,showPanel.checked) }
+                        CompactButton { text: qsTr("Save Settings"); enabled: !backend.busy && !win.live.running; highlighted: true; onClicked: backend.savePreferences(serial.text.trim(),endpoint.text.trim(),["auto","usb","wireless"][transport.currentIndex],recovery.checked,audio.checked,boot.checked,autoOpen.checked,showPanel.checked,lowResourceVideo.checked) }
                         PlainLabel { text: win.live.error; color: "#f3ba8b"; Layout.fillWidth: true }
                         PlainLabel { text: qsTr("The tray starts at login. These options separately control the status panel and phone mirroring. Stop mirroring before changing settings."); color: "#9caabd"; Layout.fillWidth: true }
                     }

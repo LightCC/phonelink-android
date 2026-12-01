@@ -144,11 +144,12 @@ For Hyprland session setup, see the official
 Install build and runtime dependencies on the target desktop:
 
 ```sh
-omarchy pkg add base-devel qt6-base qt6-declarative qt6-svg qt6-wayland android-tools scrcpy python desktop-file-utils
+omarchy pkg add base-devel systemd-libs qt6-base qt6-declarative qt6-svg qt6-wayland android-tools scrcpy python desktop-file-utils
 ```
 
 The app uses Qt Core, GUI, D-Bus, Network, QML, Quick, Quick Controls, SVG and Wayland.
 `qmake6`, a C++17 compiler, `make`, and Qt Test are needed to build and test it.
+The Linux build links to libsystemd (provided by systemd-libs on Arch).
 Python is used by the per-user installer and fake-device tests.
 Other distributions need equivalent packages and Qt 6.7 or newer; their package
 names and setup have not been verified here.
@@ -314,6 +315,8 @@ when Phonelink starts** and **Start phone mirroring when Phonelink starts** are 
 settings, both off by default. The tray can run with neither window open.
 These settings also apply when the service is restarted. Close the panel to hide it;
 close the scrcpy window to stop that screen session. Audio stays on the phone by default.
+Enable **Low-resource video** in Settings before opening a screen to cap scrcpy
+at 1280 pixels on the long edge, 4 Mbps, and 30 fps. It defaults off.
 
 Connection checks run every five seconds. Failed endpoint connections wait twenty
 seconds between attempts. A failed scrcpy process gets up to five total attempts,
@@ -321,6 +324,10 @@ with delays of 1, 2, 4 and 8 seconds. A healthy minute resets the count. Stop Sc
 cancels pending retries. Normal screen closure does not trigger recovery. The tray
 service itself uses systemd `Restart=on-failure`, with at most five starts per minute.
 After a tray-process restart, the startup preferences govern which windows reopen.
+The systemd watchdog restarts a stalled tray after about 60 seconds. If its
+scrcpy child is still alive, it defers the restart until that process exits so
+the current mirroring session can continue. This protection uses Linux pidfds
+(Linux 5.3 or later). The watchdog is active only under a supervised unit.
 
 Before updating a per-user installation, stop its running binary; replacing it in
 place while it is executing can fail. From a clean source checkout:

@@ -17,7 +17,7 @@ import bridge
 
 ROOT = Path(__file__).resolve().parent.parent
 TERMINAL = {"done", "failed", "cancelled", "interrupted"}
-DEPENDENCIES = "omarchy pkg add base-devel qt6-base qt6-declarative qt6-svg qt6-wayland android-tools scrcpy python desktop-file-utils"
+DEPENDENCIES = "omarchy pkg add base-devel systemd-libs qt6-base qt6-declarative qt6-svg qt6-wayland android-tools scrcpy python desktop-file-utils"
 
 class Cancelled(Exception): pass
 
@@ -62,6 +62,8 @@ def preflight():
     if "pkg-config" not in missing:
         code,_=bridge.run(["pkg-config","--exists","Qt6Quick","Qt6QuickControls2","Qt6DBus","Qt6Svg","Qt6WaylandClient"])
         if code:missing.append("Qt build modules")
+        code,_=bridge.run(["pkg-config","--exists","libsystemd"])
+        if code:missing.append("libsystemd build module")
     fragment=systemctl("show","phonelink.service","-p","FragmentPath","--value")[1].strip()
     mode="missing"
     if fragment.startswith(("/usr/","/etc/")) or backend and Path(backend) in (Path("/usr/bin/phonelink"),Path("/usr/local/bin/phonelink")):

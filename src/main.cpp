@@ -2,6 +2,7 @@
 #include "theme.h"
 #include "translator.h"
 #include "tray.h"
+#include "watchdog.h"
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusReply>
@@ -136,6 +137,7 @@ int main(int argc, char **argv) {
             app.exit(window->grabWindow().save(args[index + 1]) ? 0 : 1);
         });
     }
+    Watchdog watchdog(backend.mirrorProcess());
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &backend, &Backend::Stop);
     return app.exec();
 }
